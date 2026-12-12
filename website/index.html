@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handwritten Letter Recognition</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23257de0'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='700' font-size='15' fill='white' text-anchor='middle'%3EAa%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></symbol>
+</svg>
+
+<!-- ============ TOP BAR ============ -->
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#top">
+      <span class="logo" aria-hidden="true">Aa</span>
+      <span class="brand-text"><strong>LetterVision</strong><small>Handwritten Letter Recognition</small></span>
+    </a>
+    <nav id="nav">
+      <a href="#demo" class="active">Live demo</a>
+      <a href="#results">Evaluation</a>
+      <a href="#about">Project</a>
+    </nav>
+    <span class="status-pill" id="server-pill"><i class="dot"></i><span>Connecting…</span></span>
+  </div>
+</header>
+
+<!-- ============ HERO ============ -->
+<section class="hero" id="top">
+  <div class="wrap hero-inner">
+    <div class="hero-copy">
+      <span class="eyebrow light">Deep Learning Lab · BS Computer Science</span>
+      <h1>Handwritten Letter Recognition</h1>
+      <p>A custom CNN trained from scratch, compared with an ImageNet-pretrained MobileNetV2 fine-tuned with transfer learning. Both use the 145,600-image EMNIST Letters dataset and are served by a Python Flask backend.</p>
+      <div class="hero-cta">
+        <a class="btn primary lg" href="#demo"><svg class="ic"><use href="#i-pen"/></svg>Try the live demo</a>
+        <a class="btn outline-light lg" href="#results">View evaluation<svg class="ic"><use href="#i-arrow"/></svg></a>
+      </div>
+    </div>
+    <div class="hero-stats">
+      <div class="hstat"><span class="hlabel"><i class="sw s1"></i>Custom CNN</span><span class="hvalue" id="stat-cnn">—</span><span class="hsub">test accuracy</span></div>
+      <div class="hstat"><span class="hlabel"><i class="sw s2"></i>MobileNetV2</span><span class="hvalue" id="stat-mnet">—</span><span class="hsub">test accuracy</span></div>
+      <div class="hstat"><span class="hlabel">Classes</span><span class="hvalue">26</span><span class="hsub">letters A–Z</span></div>
+      <div class="hstat"><span class="hlabel">Test set</span><span class="hvalue">20,800</span><span class="hsub">unseen images</span></div>
+    </div>
+  </div>
+</section>
+
+<main class="wrap">
+  <div id="banner" class="banner" hidden>
+    <svg class="ic banner-ic"><use href="#i-info"/></svg>
+    <div class="banner-body">
+      <strong id="banner-title">Models not loaded</strong>
+      <p id="banner-text"></p>
+    </div>
+    <button class="btn secondary" id="reload"><svg class="ic"><use href="#i-refresh"/></svg>Check again</button>
+  </div>
+
+  <!-- ============ DEMO ============ -->
+  <section id="demo" class="section">
+    <div class="section-head">
+      <span class="eyebrow">01 · Live demo</span>
+      <h2>Recognize a handwritten letter</h2>
+      <p>Draw a letter, upload a photo of one, or pick a real EMNIST test image. The Python server preprocesses it, runs both PyTorch models and returns their predictions.</p>
+    </div>
+
+    <div class="workbench">
+      <!-- step 1 -->
+      <div class="panel input-panel">
+        <div class="panel-head"><span class="step">1</span><div><h3>Input</h3><p>Choose how to provide a letter</p></div></div>
+        <div class="tabs" role="tablist">
+          <button role="tab" data-tab="draw" class="active"><svg class="ic"><use href="#i-pen"/></svg>Draw</button>
+          <button role="tab" data-tab="upload"><svg class="ic"><use href="#i-upload"/></svg>Upload</button>
+          <button role="tab" data-tab="sample"><svg class="ic"><use href="#i-grid"/></svg>Samples</button>
+        </div>
+
+        <div class="pane" data-pane="draw">
+          <div class="pad-wrap">
+            <canvas id="pad" width="280" height="280" aria-label="Drawing area"></canvas>
+            <div class="pad-guides" aria-hidden="true"></div>
+          </div>
+          <div class="tool-row">
+            <button id="clear" class="btn secondary sm"><svg class="ic"><use href="#i-trash"/></svg>Clear</button>
+            <label class="brush">Stroke <input type="range" id="brush" min="12" max="36" value="22"></label>
+          </div>
+          <p class="hint">Write one letter, upper or lower case, large and centred.</p>
+        </div>
+
+        <div class="pane" data-pane="upload" hidden>
+          <label class="drop" id="drop">
+            <input type="file" id="file" accept="image/*" hidden>
+            <canvas id="upload-preview" width="280" height="280"></canvas>
+            <span class="drop-icon"><svg class="ic"><use href="#i-upload"/></svg></span>
+            <span id="drop-text"><strong>Click to upload</strong> or drag and drop<br><small>PNG or JPG of a single handwritten letter</small></span>
+          </label>
+          <p class="hint">Dark ink on white paper works best. Crop close to the letter.</p>
+        </div>
+
+        <div class="pane" data-pane="sample" hidden>
+          <div class="sample-box">
+            <canvas id="sample-view" width="28" height="28"></canvas>
+            <p id="sample-info" class="hint">Real images from the EMNIST test set, which the models never saw during training.</p>
+            <button id="random-sample" class="btn primary"><svg class="ic"><use href="#i-shuffle"/></svg>Load random sample</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- step 2 -->
+      <div class="panel seen-panel">
+        <div class="panel-head"><span class="step">2</span><div><h3>Preprocessed</h3><p>What the models see</p></div></div>
+        <div class="seen-frame"><canvas id="seen" width="28" height="28"></canvas></div>
+        <ul class="pipeline">
+          <li>Grayscale, ink made white on black</li>
+          <li>Cropped to the letter's bounding box</li>
+          <li>Centred and resized to 28×28</li>
+        </ul>
+      </div>
+
+      <!-- step 3 -->
+      <div class="panel preds-panel">
+        <div class="panel-head"><span class="step">3</span><div><h3>Predictions</h3><p>Both models, side by side</p></div>
+          <span class="busy-ind" id="busy" hidden><i class="spinner"></i>Analyzing…</span></div>
+        <div class="pred-list" id="preds"></div>
+        <p id="agree" class="agree" hidden></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ RESULTS ============ -->
+  <section id="results" class="section">
+    <div class="section-head">
+      <span class="eyebrow">02 · Evaluation</span>
+      <h2>Model comparison on the test set</h2>
+      <p id="results-lead">20,800 unseen images. Training accuracy is not reported.</p>
+    </div>
+
+    <div id="results-empty" class="panel empty">Loading…</div>
+
+    <div id="results-body" hidden>
+      <div class="tiles" id="tiles"></div>
+
+      <div class="panel">
+        <div class="panel-title"><h3>Metrics</h3><span class="chip">Test set · ● = better</span></div>
+        <div class="table-wrap"><table class="data" id="metrics-table"></table></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-title"><h3>Validation accuracy</h3><span class="chip">per epoch</span></div>
+          <div class="chart-box"><canvas id="chart-acc"></canvas></div>
+        </div>
+        <div class="panel">
+          <div class="panel-title"><h3>Validation loss</h3><span class="chip">per epoch</span></div>
+          <div class="chart-box"><canvas id="chart-loss"></canvas></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title"><h3>F1-score per letter</h3><span class="chip">lower = harder</span></div>
+        <div class="chart-box tall"><canvas id="chart-f1"></canvas></div>
+      </div>
+
+      <div class="grid-2 wide-left">
+        <div class="panel">
+          <div class="panel-title">
+            <h3>Confusion matrix</h3>
+            <div class="seg" id="cm-model"></div>
+          </div>
+          <p class="hint">Rows are the true letters and columns the predicted ones. Cell colour shows how often each true letter was mistaken for another, scaled to the largest mistake. Diagonal cells (correct predictions) are grey. Hover a cell for details.</p>
+          <div class="cm-wrap"><div id="cm" class="cm"></div></div>
+          <div class="cm-legend"><span>fewer errors</span><i id="cm-ramp"></i><span>more errors</span></div>
+        </div>
+        <div class="panel">
+          <div class="panel-title"><h3>Most confused pairs</h3><span class="chip">true → predicted</span></div>
+          <div class="table-wrap"><table class="data" id="conf-table"></table></div>
+          <p class="hint" id="agree-stats"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ ABOUT ============ -->
+  <section id="about" class="section">
+    <div class="section-head">
+      <span class="eyebrow">03 · Project</span>
+      <h2>About the project</h2>
+    </div>
+    <div class="grid-3">
+      <div class="panel">
+        <h3>Problem</h3>
+        <p>Recognizing handwritten letters is a core problem in optical character recognition, with uses in form digitization, postal sorting and assistive reading tools. The system takes an image of one handwritten English letter (A–Z) and returns the predicted letter with a confidence score.</p>
+        <h3>Dataset</h3>
+        <p><strong>EMNIST Letters</strong> (NIST): 145,600 grayscale 28×28 images in 26 balanced classes, with upper and lower case merged per class. Known limitations: low resolution, isolated characters only, and some inherently ambiguous pairs (I/L, O/Q, G/Q).</p>
+      </div>
+      <div class="panel">
+        <h3>Method</h3>
+        <ul class="method">
+          <li><strong>Preprocessing</strong>Orientation correction (raw EMNIST is transposed), scaling to [0, 1], normalization, and augmentation with rotation, scale, shear and shift.</li>
+          <li><strong>Baseline: custom CNN</strong>Three conv blocks (conv, batch norm, ReLU, max-pool, dropout), a dense head and a softmax output, trained from scratch.</li>
+          <li><strong>Improved: MobileNetV2</strong>ImageNet-pretrained. Inputs are upscaled to 64×64 and copied to 3 channels. The new head is trained first, then the whole network is fine-tuned.</li>
+          <li><strong>Evaluation</strong>Accuracy, precision, recall, F1 per class, confusion matrix and error analysis on the held-out test set.</li>
+          <li><strong>Deployment</strong>A Flask server loads both PyTorch models and preprocesses each input the same way as EMNIST.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Team</h3>
+        <table class="data team">
+          <thead><tr><th>Name</th><th>Roll no.</th></tr></thead>
+          <tbody>
+            <tr><td>Sana Waseem</td><td>Fa23/BSCS/326</td></tr>
+            <tr><td>Kashif Tariq</td><td>Fa23/BSCS/333</td></tr>
+            <tr><td>Arham Zahid</td><td>Fa23/BSCS/343</td></tr>
+            <tr><td>Hammad Tahir</td><td>Fa23/BSCS/331</td></tr>
+          </tbody>
+        </table>
+        <div class="supervisor"><span>Supervised by</span><strong>Sir Hassan Abbas</strong></div>
+        <h3>Built with</h3>
+        <div class="tags"><span>PyTorch</span><span>torchvision</span><span>Flask</span><span>scikit-learn</span><span>Pillow</span><span>Chart.js</span></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div><strong>LetterVision</strong> · Handwritten Letter Recognition: a comparison of a custom CNN and a transfer-learning model</div>
+    <div>Deep Learning Lab · BS Computer Science · Dataset: EMNIST (Cohen et al., 2017, NIST)</div>
+  </div>
+</footer>
+
+<div id="tooltip" class="tooltip" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
