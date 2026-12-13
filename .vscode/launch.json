@@ -10,15 +10,6 @@
       "console": "integratedTerminal"
     },
     {
-      "name": "Train (quick test, ~5 min)",
-      "type": "debugpy",
-      "request": "launch",
-      "program": "${workspaceFolder}/src/train.py",
-      "args": ["--quick"],
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal"
-    },
-    {
       "name": "2. Evaluate on test set",
       "type": "debugpy",
       "request": "launch",

@@ -39,13 +39,12 @@ In the VS Code terminal (**Terminal → New Terminal**), or from the **Run and D
 
 | Step | Command | What it does |
 |---|---|---|
-| 0 (optional) | `python src/train.py --quick` | Checks the whole pipeline in a few minutes (10% of data, 1 epoch) |
 | 1 | `python src/train.py` | Downloads EMNIST, trains both models and evaluates them on the test set |
 | 2 | `python src/app.py` | Starts the website at **http://127.0.0.1:5000** |
 
-Other options: `python src/train.py --model cnn` or `--model mobilenet` to train one model, `--cnn-epochs 15`, `--mnet-epochs 6`, `--mnet-size 96`. To re-evaluate without training, run `python src/evaluate.py`.
+To train only one model, run `python src/train.py --model cnn` or `--model mobilenet`. To re-evaluate without training, run `python src/evaluate.py`.
 
-**Training time on this laptop (CPU only):** roughly 1–3 hours for both models with the default settings. The script prints progress with an ETA. The best epoch is saved after every epoch, so Ctrl+C keeps the best model so far.
+**Training time on this laptop (CPU only):** about 2.5 hours for both models (CNN about 1 h, MobileNetV2 about 1.5 h). The best epoch is saved as soon as it is reached, so Ctrl+C keeps the best model so far. The trained models are already included in `models/`, so you do not need to train before running the website.
 
 ## Method
 | | Custom CNN (baseline) | MobileNetV2 (improved) |
