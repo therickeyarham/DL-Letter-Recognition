@@ -17,7 +17,7 @@ DL_Letter_Recognition/
 │   ├── evaluate.py     test-set metrics, confusion matrices, plots, website data
 │   └── app.py          Flask server: website + /api/predict (runs the PyTorch models)
 ├── website/            index.html, style.css, app.js  (front end)
-├── models/             created by training: cnn.pt, mobilenet.pt, metrics.json, report.txt, plots/
+├── models/             created by training: cnn.pt, mobilenet.pt, metrics.json, mistakes.json, samples.json, report.txt, plots/
 ├── data/               created on first run: EMNIST download (about 560 MB)
 ├── requirements.txt
 └── .vscode/            interpreter setting + Run buttons
@@ -61,10 +61,12 @@ Other options: `python src/train.py --model cnn` or `--model mobilenet` to train
 - **Evaluation:** accuracy, per-class precision, recall and F1, macro averages, confusion matrix, most-confused pairs, misclassified examples. Results go to `models/report.txt` and `models/plots/`.
 
 ## Website
-- **Draw** a letter, **upload** a photo, or try a random **EMNIST test sample** (shows whether each model is right).
-- Shows the 28×28 image the models see after the Python preprocessing.
+- **Draw** a letter (with undo), **upload** a photo, or pick an **EMNIST test sample**, either random or for a chosen letter. Samples show whether each model is right.
+- Shows the 28×28 image the models see after the Python preprocessing. Photos are rotated using their EXIF data, and specks and border shadows are removed.
 - Both models' predictions side by side: letter, confidence, top 5 and latency.
-- **Results dashboard** built from `models/metrics.json`: accuracy, metrics table, validation curves, per-letter F1, interactive confusion matrix, most-confused pairs.
+- **Evaluation** built from `models/metrics.json`: accuracy, metrics table, validation curves, per-letter F1 chart, a per-letter precision/recall/F1 table, an interactive confusion matrix, the most-confused pairs, and a download of the full report.
+- **Error analysis:** key findings computed from the results (including a McNemar significance test), a gallery of misclassified test images (`models/mistakes.json`; click one to open it in the demo), limitations and possible improvements.
+- **Acknowledgements** of datasets, pretrained models and libraries, and a list of what was implemented in this project.
 
 ## Acknowledgements (for the final report)
 - **Dataset:** EMNIST, from Cohen, G., Afshar, S., Tapson, J., & van Schaik, A. (2017). *EMNIST: an extension of MNIST to handwritten letters*. NIST.

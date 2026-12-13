@@ -4,7 +4,8 @@ Usage:  python src/evaluate.py
 
 Writes to models/:
     metrics.json   accuracy, precision, recall, F1, confusion matrix, training history (for the website)
-    samples.json   real test images for the website's "Test sample" button
+    samples.json   real test images for the website's "Samples" tab
+    mistakes.json  misclassified test images for the website's error-analysis gallery
     report.txt     the full classification reports
     plots/*.png    training curves, confusion matrices, per-class F1, misclassified examples
 """
@@ -28,9 +29,28 @@ COLORS = {'cnn': '#257de0', 'mobilenet': '#f47230'}
 
 @torch.no_grad()
 def predict(model, X, bs=512):
+    """Return (predicted class, softmax confidence of that class) for every image."""
     model.eval()
     Xt, dummy = torch.from_numpy(X), torch.zeros(len(X), dtype=torch.long)
-    return torch.cat([model(xb).argmax(1) for xb, _ in batches(Xt, dummy, bs)]).numpy()
+    probs = torch.cat([torch.softmax(model(xb), 1) for xb, _ in batches(Xt, dummy, bs)])
+    conf, pred = probs.max(1)
+    return pred.numpy(), conf.numpy()
+
+
+def save_mistakes(preds, confs, data, per_model=48):
+    """Random misclassified test images for the website's error-analysis gallery."""
+    X, y = data['X_test'], data['y_test']
+    rng = np.random.default_rng(2)
+    out = {}
+    for mid, p in preds.items():
+        wrong = np.where(p != y)[0]
+        pick = rng.choice(wrong, min(per_model, len(wrong)), replace=False) if len(wrong) else []
+        other = [m for m in preds if m != mid]
+        out[mid] = [{'true': int(y[i]), 'pred': int(p[i]), 'conf': round(float(confs[mid][i]), 4),
+                     'other_pred': int(preds[other[0]][i]) if other else None,
+                     'pixels': base64.b64encode((X[i] * 255).round().astype(np.uint8).tobytes()).decode()}
+                    for i in sorted(pick, key=lambda i: (y[i], p[i]))]
+    (MODELS_DIR / 'mistakes.json').write_text(json.dumps(out))
 
 
 @torch.no_grad()
@@ -114,15 +134,15 @@ def save_plots(entries, preds, data):
 def evaluate_all(data=None):
     data = data or load_emnist()
     X, y = data['X_test'], data['y_test']
-    entries, preds, reports = [], {}, []
+    entries, preds, confs, reports = [], {}, {}, []
     for mid in ['cnn', 'mobilenet']:
         if not checkpoint_path(mid).exists():
             print(f'{checkpoint_path(mid).name} not found, skipping {MODEL_NAMES[mid]}')
             continue
         model, ckpt = load_checkpoint(mid)
         t0 = time.time()
-        p = predict(model, X)
-        preds[mid] = p
+        p, conf = predict(model, X)
+        preds[mid], confs[mid] = p, conf
         acc = float((p == y).mean())
         rep = classification_report(y, p, labels=range(26), target_names=CLASSES, output_dict=True, zero_division=0)
         text = classification_report(y, p, labels=range(26), target_names=CLASSES, digits=4, zero_division=0)
@@ -171,8 +191,9 @@ def evaluate_all(data=None):
     samples = [{'label': int(c), 'pixels': base64.b64encode(X[i].tobytes()).decode()}
                for c in range(26) for i in rng.choice(np.where(y == c)[0], 4, replace=False)]
     (MODELS_DIR / 'samples.json').write_text(json.dumps(samples))
+    save_mistakes(preds, confs, data)
     save_plots(entries, preds, data)
-    print(f'Wrote metrics.json, samples.json and report.txt to {MODELS_DIR}')
+    print(f'Wrote metrics.json, samples.json, mistakes.json and report.txt to {MODELS_DIR}')
 
 
 if __name__ == '__main__':

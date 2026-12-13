@@ -5,8 +5,11 @@ Usage:  python src/app.py      then open http://127.0.0.1:5000
 API
     GET  /api/status    which models are trained and loaded
     GET  /api/metrics   models/metrics.json (written by evaluate.py)
-    GET  /api/sample    a random real EMNIST test image
-    POST /api/predict   {"image": <data URL>, "source": "draw" | "photo"}  or  {"sample": <index>}
+    GET  /api/sample    a random real EMNIST test image (?letter=K for one letter)
+    GET  /api/mistakes  misclassified test images (written by evaluate.py)
+    GET  /report.txt    the full classification report
+    POST /api/predict   {"image": <data URL>, "source": "draw" | "photo"}, {"sample": <index>}
+                        or {"pixels": <base64 28x28 uint8>}
 """
 import base64
 import io
@@ -65,6 +68,7 @@ def status():
     samples = read_json('samples.json')
     return jsonify({'models': {mid: mid in models for mid in MODEL_NAMES},
                     'metrics': (MODELS_DIR / 'metrics.json').exists(),
+                    'mistakes': (MODELS_DIR / 'mistakes.json').exists(),
                     'samples': len(samples) if samples else 0})
 
 
@@ -74,28 +78,65 @@ def metrics():
     return jsonify(m) if m else (jsonify({'error': 'metrics.json not found, run python src/evaluate.py'}), 404)
 
 
+@app.get('/report.txt')
+def report():
+    if not (MODELS_DIR / 'report.txt').exists():
+        return jsonify({'error': 'report.txt not found, run python src/evaluate.py'}), 404
+    return send_from_directory(MODELS_DIR, 'report.txt', mimetype='text/plain', as_attachment=True,
+                               download_name='classification_report.txt')
+
+
+@app.get('/api/mistakes')
+def mistakes():
+    m = read_json('mistakes.json')
+    return jsonify(m) if m else (jsonify({'error': 'mistakes.json not found, run python src/evaluate.py'}), 404)
+
+
 @app.get('/api/sample')
 def sample():
+    """A random test image; ?letter=K restricts it to one letter."""
     samples = read_json('samples.json')
     if not samples:
-        return jsonify({'error': 'samples.json not found'}), 404
-    i = random.randrange(len(samples))
+        return jsonify({'error': 'samples.json not found, run python src/evaluate.py'}), 404
+    pool = list(range(len(samples)))
+    letter = request.args.get('letter', '').upper()
+    if len(letter) == 1 and 'A' <= letter <= 'Z':
+        pool = [i for i in pool if samples[i]['label'] == ord(letter) - 65] or pool
+    i = random.choice(pool)
     return jsonify({'index': i, **samples[i]})
+
+
+@app.errorhandler(413)
+def too_large(_):
+    return jsonify({'error': 'The image is too large (limit 15 MB).'}), 413
 
 
 @app.post('/api/predict')
 def predict():
-    body = request.get_json(force=True)
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        return jsonify({'error': 'Invalid request.'}), 400
+    if not get_models():
+        return jsonify({'error': 'No trained models found. Run python src/train.py first.'}), 503
     if 'sample' in body:
         samples = read_json('samples.json') or []
-        s = samples[int(body['sample'])]
+        try:
+            s = samples[int(body['sample'])]
+        except (ValueError, TypeError, IndexError):
+            return jsonify({'error': 'Unknown sample.'}), 400
         x = np.frombuffer(base64.b64decode(s['pixels']), np.uint8).reshape(28, 28).astype(np.float32) / 255
+    elif 'pixels' in body:   # a 28x28 test image from the error-analysis gallery
+        try:
+            x = np.frombuffer(base64.b64decode(body['pixels']), np.uint8).reshape(28, 28).astype(np.float32) / 255
+        except Exception:
+            return jsonify({'error': 'Invalid pixels.'}), 400
     else:
         try:
-            raw = base64.b64decode(body['image'].split(',', 1)[-1])
+            raw = base64.b64decode(str(body.get('image', '')).split(',', 1)[-1])
             img = Image.open(io.BytesIO(raw))
+            img.load()
         except Exception:
-            return jsonify({'error': 'Could not read the image.'}), 400
+            return jsonify({'error': 'Could not read the image. Use a PNG or JPG file.'}), 400
         x = preprocess(img, is_photo=body.get('source') == 'photo')
         if x is None:
             return jsonify({'error': 'No letter found in this image. Try a closer crop with more contrast.'})

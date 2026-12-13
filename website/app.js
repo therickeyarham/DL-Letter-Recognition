@@ -7,7 +7,7 @@ const MODELS = [
   { id: 'cnn', file: 'cnn.pt', name: 'Custom CNN', tag: 'Baseline, trained from scratch', color: '--series-1' },
   { id: 'mobilenet', file: 'mobilenet.pt', name: 'MobileNetV2', tag: 'Transfer learning, ImageNet-pretrained', color: '--series-2' },
 ];
-const state = { status: null, metrics: null, lastRequest: null, truth: null, charts: [], cmModel: 'cnn' };
+const state = { status: null, metrics: null, mistakes: null, lastRequest: null, truth: null, charts: [], cmModel: 'cnn', misModel: 'cnn', plSort: 'letter' };
 const $ = (s) => document.querySelector(s);
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const hasModel = (id) => !!(state.status && state.status.models[id]);
@@ -24,8 +24,9 @@ async function loadStatus() {
   try {
     state.status = await api('/api/status');
     state.metrics = state.status.metrics ? await api('/api/metrics') : null;
+    state.mistakes = state.status.mistakes ? await api('/api/mistakes') : null;
   } catch (e) {
-    state.status = null; state.metrics = null;
+    state.status = null; state.metrics = null; state.mistakes = null;
   }
   afterLoad();
 }
@@ -43,7 +44,9 @@ function afterLoad() {
     $('#banner-title').textContent = 'Not trained yet: ' + missing.join(', ');
     $('#banner-text').innerHTML = 'Train in the VS Code terminal with <code>python src/train.py</code>. When it finishes, reload this page.';
   }
-  $('#random-sample').disabled = !(state.status && state.status.samples);
+  const canSample = !!(state.status && state.status.samples);
+  $('#random-sample').disabled = !canSample;
+  document.querySelectorAll('#letter-grid button').forEach((b) => (b.disabled = !canSample));
 
   // server status pill
   const pill = $('#server-pill');
@@ -67,28 +70,38 @@ function afterLoad() {
 $('#reload').addEventListener('click', loadStatus);
 
 /* ---------------------------------------------------------------- tabs */
-document.querySelectorAll('.tabs button').forEach((b) =>
-  b.addEventListener('click', () => {
-    document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('active', x === b));
-    document.querySelectorAll('.pane').forEach((p) => (p.hidden = p.dataset.pane !== b.dataset.tab));
-  })
-);
+document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
 /* ---------------------------------------------------------------- drawing pad */
 const pad = $('#pad');
 const pctx = pad.getContext('2d', { willReadFrequently: true });
 let drawing = false, last = null, dirty = false, timer = null;
+const undoStack = [];   // canvas snapshots taken before each stroke
 
+function resetResults() {
+  state.lastRequest = null; state.truth = null; runId++;
+  setBusy(false); drawSeen(null); renderPredictions(null);
+}
 function clearPad() {
   pctx.fillStyle = '#000'; pctx.fillRect(0, 0, pad.width, pad.height);
-  state.lastRequest = null; state.truth = null; runId++;
-  drawSeen(null); renderPredictions(null);
+  undoStack.length = 0; $('#undo').disabled = true;
+  resetResults();
+}
+function undo() {
+  if (!undoStack.length) return;
+  pctx.putImageData(undoStack.pop(), 0, 0);
+  $('#undo').disabled = !undoStack.length;
+  if (undoStack.length) { dirty = true; runFromPad(); } else resetResults();   // empty canvas again
 }
 function padPos(e) {
   const r = pad.getBoundingClientRect();
   return { x: (e.clientX - r.left) * (pad.width / r.width), y: (e.clientY - r.top) * (pad.height / r.height) };
 }
 pad.addEventListener('pointerdown', (e) => {
+  if (e.button > 0) return;
+  undoStack.push(pctx.getImageData(0, 0, pad.width, pad.height));
+  if (undoStack.length > 40) undoStack.shift();
+  $('#undo').disabled = false;
   drawing = true; last = padPos(e); pad.setPointerCapture(e.pointerId);
   stroke(last, last);
 });
@@ -108,10 +121,17 @@ function runFromPad() {
   predict({ image: pad.toDataURL('image/png'), source: 'draw' }, null);
 }
 $('#clear').addEventListener('click', clearPad);
+$('#undo').addEventListener('click', undo);
+document.addEventListener('keydown', (e) => {
+  const onDraw = !document.querySelector('[data-pane="draw"]').hidden;
+  if (onDraw && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
+    e.preventDefault(); undo();
+  }
+});
 
 /* ---------------------------------------------------------------- upload */
 const drop = $('#drop');
-$('#file').addEventListener('change', (e) => e.target.files[0] && handleImage(e.target.files[0]));
+$('#file').addEventListener('change', (e) => { if (e.target.files[0]) handleImage(e.target.files[0]); e.target.value = ''; });
 ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
 drop.addEventListener('drop', (e) => e.dataTransfer.files[0] && handleImage(e.dataTransfer.files[0]));
@@ -130,18 +150,34 @@ function handleImage(file) {
     predict({ image: c.toDataURL('image/png'), source: 'photo' }, null);
     URL.revokeObjectURL(img.src);
   };
+  img.onerror = () => {
+    URL.revokeObjectURL(img.src);
+    drop.classList.remove('has-image');
+    $('#drop-text').innerHTML = '<strong>Click to upload</strong> or drag and drop<br><small>PNG or JPG of a single handwritten letter</small>';
+    resetResults();
+    renderPredictions(null, `“${file.name}” is not an image the browser can open. Use a PNG or JPG file.`);
+  };
   img.src = URL.createObjectURL(file);
 }
 
 /* ---------------------------------------------------------------- test samples */
-$('#random-sample').addEventListener('click', async () => {
+async function loadSample(letter) {
+  document.querySelectorAll('#letter-grid button').forEach((b) => b.classList.toggle('active', b.textContent === letter));
   try {
-    const s = await api('/api/sample');
+    const s = await api('/api/sample' + (letter ? '?letter=' + letter : ''));
     paint28($('#sample-view'), decodePixels(s.pixels));
-    $('#sample-info').innerHTML = `True label: <strong>${CLASSES[s.label]} / ${CLASSES[s.label].toLowerCase()}</strong>`;
+    $('#sample-info').innerHTML = `EMNIST test image<br>True label: <strong>${CLASSES[s.label]} / ${CLASSES[s.label].toLowerCase()}</strong>`;
     predict({ sample: s.index }, s.label);
   } catch (e) { renderPredictions(null, e.message); }
-});
+}
+$('#random-sample').addEventListener('click', () => loadSample(null));
+$('#letter-grid').innerHTML = CLASSES.map((c) => `<button type="button" title="Random test image of ${c}">${c}</button>`).join('');
+$('#letter-grid').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) loadSample(b.textContent); });
+
+function showTab(name) {
+  document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('active', x.dataset.tab === name));
+  document.querySelectorAll('.pane').forEach((p) => (p.hidden = p.dataset.pane !== name));
+}
 
 /* ---------------------------------------------------------------- 28x28 display */
 const decodePixels = (b64) => Float32Array.from(atob(b64), (ch) => ch.charCodeAt(0) / 255);
@@ -235,7 +271,7 @@ const spy = new IntersectionObserver((entries) => {
     if (e.isIntersecting) navLinks.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + e.target.id));
   });
 }, { rootMargin: '-45% 0px -50% 0px' });
-['demo', 'results', 'about'].forEach((id) => spy.observe(document.getElementById(id)));
+['demo', 'results', 'analysis', 'about'].forEach((id) => spy.observe(document.getElementById(id)));
 
 /* ---------------------------------------------------------------- results dashboard */
 const pct = (v, d = 2) => (v * 100).toFixed(d) + '%';
@@ -247,6 +283,7 @@ function renderResults() {
   const byId = M ? Object.fromEntries(M.models.map((m) => [m.id, m])) : {};
   const c = byId.cnn, t = byId.mobilenet, ready = !!(c && t);
   $('#results-empty').hidden = ready; $('#results-body').hidden = !ready;
+  $('#analysis-empty').hidden = ready; $('#analysis-body').hidden = !ready;
   if (!ready) {
     const todo = MODELS.filter((m) => !byId[m.id]).map((m) => `<code>python src/train.py --model ${m.id}</code>`);
     $('#results-empty').innerHTML = M
@@ -301,6 +338,109 @@ function renderResults() {
 
   renderCharts(c, t);
   renderConfusion(byId[state.cmModel]);
+  renderPerLetter(c, t);
+  renderFindings(c, t, M);
+  renderMistakes();
+}
+
+/* per-letter precision / recall / F1 table */
+function renderPerLetter(c, t) {
+  const avgF1 = (k) => (c.per_class.f1[k] + t.per_class.f1[k]) / 2;
+  let order = CLASSES.map((_, k) => k);
+  if (state.plSort === 'hard') order.sort((a, b) => avgF1(a) - avgF1(b));
+  const LOW = 0.9;
+  const cells = (m, k, other) => {
+    const f = m.per_class.f1[k], win = f > other.per_class.f1[k];
+    return `<td class="sep">${m.per_class.precision[k].toFixed(3)}</td><td>${m.per_class.recall[k].toFixed(3)}</td>` +
+      `<td class="f1${win ? ' win' : ''}${f < LOW ? ' low' : ''}">${f.toFixed(3)}</td>`;
+  };
+  $('#pl-table').innerHTML = `<thead>
+      <tr><th rowspan="2">Letter</th><th rowspan="2">n</th>
+        <th colspan="3" class="grp sep"><span class="swatch" style="background:var(--series-1)"></span>Custom CNN</th>
+        <th colspan="3" class="grp sep"><span class="swatch" style="background:var(--series-2)"></span>MobileNetV2</th>
+        <th rowspan="2" class="sep" title="MobileNetV2 F1 minus CNN F1">Δ F1</th></tr>
+      <tr><th class="sep">Precision</th><th>Recall</th><th>F1</th><th class="sep">Precision</th><th>Recall</th><th>F1</th></tr></thead><tbody>` +
+    order.map((k) => {
+      const d = t.per_class.f1[k] - c.per_class.f1[k];
+      return `<tr><td class="letter">${CLASSES[k]}</td><td>${fmtInt(c.support[k])}</td>${cells(c, k, t)}${cells(t, k, c)}` +
+        `<td class="sep delta">${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(3)}</td></tr>`;
+    }).join('') + '</tbody>';
+  // the second header row must stick below the first one
+  const rows = $('#pl-table').tHead.rows;
+  [...rows[1].cells].forEach((th) => (th.style.top = rows[0].offsetHeight + 'px'));
+}
+document.querySelectorAll('#pl-sort button').forEach((b) => b.addEventListener('click', () => {
+  state.plSort = b.dataset.sort;
+  document.querySelectorAll('#pl-sort button').forEach((x) => x.classList.toggle('active', x === b));
+  const M = state.metrics, c = M.models.find((m) => m.id === 'cnn'), t = M.models.find((m) => m.id === 'mobilenet');
+  renderPerLetter(c, t);
+}));
+
+/* key findings, computed from metrics.json */
+function erfc(x) {   // Abramowitz & Stegun 7.1.26
+  const t = 1 / (1 + 0.3275911 * x);
+  return t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * Math.exp(-x * x);
+}
+function renderFindings(c, t, M) {
+  const n = M.dataset.test, errC = Math.round((1 - c.test.accuracy) * n), errT = Math.round((1 - t.test.accuracy) * n);
+  const better = t.test.accuracy >= c.test.accuracy ? [t, c] : [c, t];
+  const gap = Math.abs(t.test.accuracy - c.test.accuracy) * 100;
+  const items = [];
+
+  let sig = '';
+  if (M.agreement) {
+    const b = M.agreement.only_cnn_wrong, d = M.agreement.only_mobilenet_wrong;
+    const chi2 = (Math.abs(b - d) - 1) ** 2 / (b + d), p = erfc(Math.sqrt(chi2 / 2));
+    sig = ` A McNemar test on the images where exactly one model is wrong (${fmtInt(b)} vs ${fmtInt(d)}) gives <strong>p = ${p < 0.001 ? '< 0.001' : p.toFixed(2)}</strong>, so the difference is ${p < 0.05 ? '<strong>statistically significant</strong>' : '<strong>not statistically significant</strong>'} at the 5% level.`;
+  }
+  items.push(`<strong>${better[0].name} is more accurate, by ${gap.toFixed(2)} percentage points</strong> (${pct(better[0].test.accuracy)} vs ${pct(better[1].test.accuracy)}), which is ${fmtInt(Math.abs(errC - errT))} fewer errors on ${fmtInt(n)} test images.${sig}`);
+
+  items.push(`<strong>The custom CNN is much cheaper.</strong> It has ${(t.params / c.params).toFixed(1)}× fewer parameters, a ${(t.size_mb / c.size_mb).toFixed(1)}× smaller file, and runs ${(t.cpu_ms / c.cpu_ms).toFixed(1)}× faster on a CPU (${c.cpu_ms.toFixed(1)} vs ${t.cpu_ms.toFixed(1)} ms per image). On 28×28 letters a small CNN trained from scratch is already close to what transfer learning reaches.`);
+
+  const ord = CLASSES.map((_, k) => k).sort((a, b) => (c.per_class.f1[a] + t.per_class.f1[a]) - (c.per_class.f1[b] + t.per_class.f1[b]));
+  items.push(`<strong>Both models find the same letters hardest:</strong> ${ord.slice(0, 4).map((k) => `${CLASSES[k]} (F1 ${c.per_class.f1[k].toFixed(2)} / ${t.per_class.f1[k].toFixed(2)})`).join(', ')}. The easiest are ${ord.slice(-3).reverse().map((k) => CLASSES[k]).join(', ')}, with F1 above ${Math.min(...ord.slice(-3).map((k) => Math.min(c.per_class.f1[k], t.per_class.f1[k]))).toFixed(2)}.`);
+
+  const I = 8, L = 11;
+  const share = (m, err) => ((m.confusion[I][L] + m.confusion[L][I]) / err) * 100;
+  items.push(`<strong>I ↔ L is the biggest single problem.</strong> These two letters alone cause ${share(c, errC).toFixed(0)}% of the CNN's errors and ${share(t, errT).toFixed(0)}% of MobileNetV2's. A capital I and a lowercase l are often the same vertical stroke, as the proposal expected. G ↔ Q and U ↔ V come next.`);
+
+  if (M.agreement) {
+    const a = M.agreement;
+    items.push(`<strong>Most mistakes are shared.</strong> ${fmtInt(a.both_wrong)} test images fool both models: ${pct(a.both_wrong / errC, 0)} of the CNN's errors and ${pct(a.both_wrong / errT, 0)} of MobileNetV2's. Many of these images are ambiguous or badly written (see the examples below), so they are not a weakness of one architecture. The other ${fmtInt(a.only_cnn_wrong + a.only_mobilenet_wrong)} errors differ between the models, which is why an ensemble could help.`);
+  }
+  $('#findings').innerHTML = items.map((x) => `<li>${x}</li>`).join('');
+}
+
+/* misclassified examples gallery */
+function renderMistakes() {
+  const seg = $('#mis-model'), grid = $('#mis-grid'), data = state.mistakes;
+  seg.innerHTML = MODELS.map((m) => `<button data-id="${m.id}" class="${m.id === state.misModel ? 'active' : ''}"><span class="swatch" style="background:var(${m.color})"></span>${m.name}</button>`).join('');
+  seg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { state.misModel = b.dataset.id; renderMistakes(); }));
+  if (!data || !data[state.misModel]) { grid.innerHTML = '<p class="hint">No examples yet. Run <code>python src/evaluate.py</code>.</p>'; return; }
+  const other = MODELS.find((m) => m.id !== state.misModel);
+  grid.innerHTML = '';
+  data[state.misModel].forEach((s) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'mis-item';
+    b.title = `True ${CLASSES[s.true]}, predicted ${CLASSES[s.pred]}. Click to open in the live demo.`;
+    const otherOk = s.other_pred === s.true;
+    b.innerHTML = `<canvas width="28" height="28"></canvas>
+      <span class="tp">${CLASSES[s.true]}<span class="arrow">→</span><span class="wrong">${CLASSES[s.pred]}</span></span>
+      <span class="meta">${(s.conf * 100).toFixed(0)}% confident<br><span class="other" title="${other.name} predicted ${CLASSES[s.other_pred]}"><span class="swatch" style="background:var(${other.color})"></span>${other.id === 'cnn' ? 'CNN' : 'MNetV2'} <span class="${otherOk ? 'ok' : 'bad'}">${CLASSES[s.other_pred]}&nbsp;${otherOk ? '✓' : '✗'}</span></span></span>`;
+    paint28(b.querySelector('canvas'), decodePixels(s.pixels));
+    b.addEventListener('click', () => openInDemo(s));
+    grid.appendChild(b);
+  });
+}
+
+function openInDemo(s) {
+  showTab('sample');
+  document.querySelectorAll('#letter-grid button').forEach((b) => b.classList.remove('active'));
+  paint28($('#sample-view'), decodePixels(s.pixels));
+  $('#sample-info').innerHTML = `From the error analysis<br>True label: <strong>${CLASSES[s.true]} / ${CLASSES[s.true].toLowerCase()}</strong>`;
+  predict({ pixels: s.pixels }, s.true);
+  $('#demo').scrollIntoView({ behavior: 'smooth' });
+  const panel = $('.preds-panel'); panel.classList.remove('flash'); void panel.offsetWidth; panel.classList.add('flash');
 }
 
 function renderCharts(c, t) {

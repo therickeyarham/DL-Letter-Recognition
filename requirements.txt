@@ -4,5 +4,6 @@ torchvision
 numpy
 pillow
 scikit-learn
+scipy
 matplotlib
 flask
